@@ -161,7 +161,12 @@ let forceFinish = null;  // beendet das aktuelle Antwortformular von außen
 let setupCats = ["Stadt", "Land", "Fluss"];
 const app = document.getElementById("app");
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const LIB_ERROR = "Die Online-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.";
+const ICE = { iceServers: [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:global.stun.twilio.com:3478" }
+] };
+const LIB_ERROR ="Die Online-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.";
 
 // ---------- Hilfsfunktionen ----------
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -283,19 +288,30 @@ function hostCreate(name) {
   if (typeof Peer === "undefined") return notify(LIB_ERROR);
   leaveOnline();
   const code = newCode();
-  const peer = new Peer("slf-" + code);
+  const peer = new Peer("slf-" + code, { config: ICE });
   peer.on("open", () => {
     NET = { isHost: true, code, peer, myName: name, players: [{ id: "host", name, conn: null }], started: false, collecting: false, got: [], ending: false, collectTimeout: null };
     hostLobby();
   });
   peer.on("connection", conn => {
-    conn.on("data", msg => hostOnMessage(conn, msg));
+    conn.on("data", msg => { try { hostOnMessage(conn, msg); } catch (e) { console.error(e); } });
     conn.on("close", () => hostRemove(conn.peer));
+    conn.on("error", e => { console.error(e); hostRemove(conn.peer); });
   });
+  // Verbindung zum Vermittlungsserver verloren: neu verbinden, der Raum bleibt bestehen.
+  peer.on("disconnected", () => { if (NET && NET.peer === peer && !peer.destroyed) peer.reconnect(); });
   peer.on("error", err => {
     if (err.type === "unavailable-id") { // Code schon vergeben: neuen versuchen
       peer.destroy();
       hostCreate(name);
+    } else if (NET && NET.peer === peer) {
+      // Fehler einer einzelnen Gast-Verbindung dürfen den Raum nicht beenden.
+      console.error(err);
+      if (err.type === "webrtc" || err.type === "negotiation-failed" || err.type === "peer-unavailable" || err.type === "network" || err.type === "socket-closed") {
+        notify("Ein Spieler konnte nicht verbunden werden (" + err.type + "). Er kann es nochmal versuchen.");
+      } else {
+        notify("Verbindungsfehler: " + err.type);
+      }
     } else {
       notify("Verbindungsfehler: " + err.type);
       menu();
@@ -432,26 +448,37 @@ function hostEndRound() {
 function guestJoin(code, name) {
   if (typeof Peer === "undefined") return notify(LIB_ERROR);
   leaveOnline();
-  const peer = new Peer();
-  NET = { isHost: false, code, peer, myName: name, conn: null };
+  const peer = new Peer({ config: ICE });
+  NET = { isHost: false, code, peer, myName: name, conn: null, joined: false };
+  waitScreen("Verbinde mit Raum " + code + " …");
+  const fail = text => {
+    if (!NET || NET.peer !== peer) return;
+    notify(text);
+    menu();
+  };
+  const joinTimer = setTimeout(() => {
+    if (NET && NET.peer === peer && !NET.joined) fail("Keine Verbindung zum Host möglich (Zeitüberschreitung). Das Netzwerk blockiert evtl. die Direktverbindung – probiere ein anderes Netz oder Hotspot.");
+  }, 20000);
   peer.on("open", () => {
     const conn = peer.connect("slf-" + code, { reliable: true });
     NET.conn = conn;
     conn.on("open", () => {
+      NET.joined = true;
+      clearTimeout(joinTimer);
       conn.send({ t: "join", name });
       guestLobby();
     });
-    conn.on("data", guestOnMessage);
+    conn.on("data", msg => { try { guestOnMessage(msg); } catch (e) { console.error(e); } });
+    conn.on("error", e => { console.error(e); fail("Verbindungsfehler zum Host."); });
     conn.on("close", () => {
-      if (NET && !NET.isHost) {
-        notify("Die Verbindung zum Host ist abgebrochen.");
-        menu();
-      }
+      clearTimeout(joinTimer);
+      if (NET && !NET.isHost && NET.peer === peer) fail("Die Verbindung zum Host ist abgebrochen.");
     });
   });
   peer.on("error", err => {
-    notify(err.type === "peer-unavailable" ? "Raum nicht gefunden. Bitte Code prüfen." : "Verbindungsfehler: " + err.type);
-    menu();
+    clearTimeout(joinTimer);
+    console.error(err);
+    fail(err.type === "peer-unavailable" ? "Raum nicht gefunden. Bitte Code prüfen und darauf achten, dass der Host die Seite offen lässt." : "Verbindungsfehler: " + err.type);
   });
 }
 
