@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stadt · Land · Fluss</title>
+<meta name="claude:search" content="Stadt, Land, Fluss als Online-Spiel im Browser. Alle Mitspieler bekommen gleichzeitig denselben Buchstaben und tragen Begriffe zu Kategorien wie Stadt, Land und Fluss ein, wer zuerst fertig ist, ruft Stopp. Aussehen wie ein kariertes Schulheft mit Handschrift. Auch bekannt als Stadt-Land-Fluss, Scattergories oder Kategorienspiel.">
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    --ink:#1b3a8a;       /* Kugelschreiber-Blau */
+    --ink-soft:#4a63ad;
+    --paper:#fffef6;
+    --grid:#cfe2f3;
+    --margin:#e07a7a;
+    --marker:#ffd94a;    /* Textmarker gelb */
+    --red:#d63d3d;
+    --hand:"Ink Free","Segoe Print","Bradley Hand","Chalkboard SE","Comic Sans MS",cursive;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:var(--hand);
+    font-size:19px;
+    color:var(--ink);
+    min-height:100vh;
+    display:flex;justify-content:center;align-items:flex-start;
+    padding:44px 20px 40px;
+    /* Holztisch */
+    background-color:#c9a36a;
+    background-image:
+      repeating-linear-gradient(90deg, rgba(90,55,20,.10) 0 2px, transparent 2px 46px),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 3px, transparent 3px 9px);
+  }
+  #app{width:100%;max-width:780px}
+
+  /* Das Blatt: kariertes Papier mit rotem Rand */
+  .card{
+    position:relative;
+    background-color:var(--paper);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size:26px 26px;
+    border-radius:4px;
+    box-shadow:0 2px 0 #e9e3cf, 0 12px 28px rgba(60,35,10,.45);
+    padding:34px 30px 30px 78px;
+  }
+  .card::before{ /* roter Heftrand */
+    content:"";position:absolute;left:58px;top:0;bottom:0;width:2px;background:var(--margin);opacity:.8;
+  }
+  .card::after{ /* Klebestreifen */
+    content:"";position:absolute;top:-15px;left:50%;width:120px;height:30px;
+    transform:translateX(-50%) rotate(-2deg);
+    background:rgba(255,236,150,.8);
+    box-shadow:0 1px 3px rgba(0,0,0,.25);
+  }
+
+  h1{
+    margin:0 0 6px;color:var(--ink);text-align:center;font-size:40px;line-height:1.1;
+    text-decoration:underline wavy var(--red);text-decoration-thickness:2px;text-underline-offset:8px;
+  }
+  h2{margin:0 0 12px;color:var(--ink);font-size:28px}
+  .sub{text-align:center;color:var(--ink-soft);margin:14px 0 18px}
+  label{display:block;font-weight:700;margin:12px 0 4px;color:var(--ink)}
+
+  /* Eingaben: Linie wie auf dem Zettel */
+  input[type=text],input[type=number],textarea{
+    width:100%;padding:6px 8px;font-size:24px;font-family:var(--hand);color:var(--ink);
+    background:rgba(255,255,255,.55);
+    border:0;border-bottom:3px solid var(--ink);border-radius:2px 2px 0 0;
+  }
+  textarea{font-size:22px;border:3px solid var(--ink);border-radius:6px;line-height:1.4}
+  input[type=number]{max-width:140px}
+  input:focus,textarea:focus{outline:none;background:rgba(255,217,74,.28)}
+  input::placeholder{color:#8da0d4}
+  input[type=checkbox]{width:20px;height:20px;accent-color:var(--ink);vertical-align:-3px}
+  .row{display:grid;grid-template-columns:190px 1fr;gap:12px;align-items:end;margin:12px 0}
+  .row label{margin:0;font-size:22px}
+
+  /* Knöpfe wie gemalte Aufkleber */
+  button{
+    font-family:var(--hand);font-size:21px;font-weight:700;cursor:pointer;
+    background:var(--marker);color:var(--ink);
+    border:3px solid var(--ink);
+    border-radius:255px 18px 225px 18px / 18px 225px 18px 255px;
+    padding:9px 24px;margin:14px 8px 0 0;
+    box-shadow:3px 3px 0 var(--ink);
+    transition:transform .08s, box-shadow .08s;
+  }
+  button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink)}
+  button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+  button.small{font-size:16px;padding:4px 12px;margin-top:0;background:#fff;box-shadow:2px 2px 0 var(--ink)}
+  button.stop{background:var(--red);color:#fff;border-color:#7a1414;box-shadow:3px 3px 0 #7a1414}
+
+  #toast{position:fixed;top:14px;left:50%;transform:translate(-50%,-200%);background:#fff3b0;color:var(--ink);border:3px solid var(--red);border-radius:12px;padding:10px 18px;font-size:19px;box-shadow:3px 3px 0 var(--ink);z-index:10;max-width:90vw;text-align:center;transition:transform .25s}
+  #toast.show{transform:translate(-50%,0)}
+  button:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:3px 3px 0 var(--ink)}
+
+  /* Kategorie-Etiketten */
+  .chip{
+    display:inline-block;background:var(--marker);color:var(--ink);
+    border:2px solid var(--ink);border-radius:255px 12px 225px 12px / 12px 225px 12px 255px;
+    padding:2px 10px;margin:4px 8px 4px 0;font-size:20px;font-weight:700;
+  }
+  .chip a{color:var(--red);margin-left:8px;text-decoration:none;font-weight:700}
+  .addrow{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:10px;align-items:end}
+  .addrow button{margin-top:0}
+
+  /* Der gezogene Buchstabe, rot eingekreist */
+  .letter{
+    width:170px;height:170px;margin:6px auto 10px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:112px;font-weight:700;line-height:1;color:var(--ink);
+    border:6px solid var(--red);border-radius:52% 48% 55% 45% / 48% 54% 46% 52%;
+    transform:rotate(-3deg);
+  }
+  .timer{font-size:30px;text-align:center;font-weight:700;margin:6px 0 12px;color:var(--ink)}
+  .timer.low{color:var(--red);animation:wiggle .5s infinite alternate}
+  @keyframes wiggle{from{transform:rotate(-1.5deg)}to{transform:rotate(1.5deg)}}
+
+  .msg{font-size:28px;text-align:center;margin:34px 0}
+  .center{text-align:center}
+
+  /* Tabellen: Zeilen wie auf liniertem Papier */
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{padding:7px 8px;border-bottom:2px dashed var(--ink-soft);text-align:left;word-break:break-word}
+  th{border-bottom:3px solid var(--ink);font-size:20px}
+  .num{text-align:right}
+  .cat{margin:20px 0 4px;font-weight:700;font-size:26px;color:var(--red)}
+  .hint{font-size:17px;color:var(--ink-soft);margin-top:12px}
+  .gray{color:#9aa8d0}
+  ul.players{font-size:24px;line-height:1.7;margin:4px 0;padding-left:24px;list-style:"✎ "}
+  hr{border:0;border-top:2px dashed var(--ink-soft)}
+
+  @media (max-width:620px){
+    .card{padding:28px 16px 24px 46px}
+    .card::before{left:30px}
+    .row{grid-template-columns:1fr;gap:2px}
+    h1{font-size:32px}
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+// ---------- Daten ----------
+// Buchstaben C, J, Q, X, Y werden ausgelassen (zu schwer).
+const LETTERS = "ABDEFGHIKLMNOPRSTUVWZ".split("");
+
+// Vorgeschlagene Kategorien. Eigene Kategorien kann man frei hinzufügen.
+const PRESET_CATS = ["Name", "Tier", "Beruf", "Pflanze", "Essen"];
+let CATS = ["Stadt", "Land", "Fluss"]; // wird beim Start aus der Auswahl übernommen
+
+// Vorschläge für die Eingabe (nur Begriffe mit dem passenden Anfangsbuchstaben werden angezeigt).
+const WORDS = {
+  Stadt: ["Aachen","Adelaide","Amsterdam","Ankara","Athen","Augsburg","Barcelona","Berlin","Bern","Bonn","Bordeaux","Bremen","Brüssel","Budapest","Chicago","Dresden","Dublin","Düsseldorf","Duisburg","Erfurt","Essen","Frankfurt","Freiburg","Fulda","Genf","Hamburg","Hannover","Heidelberg","Istanbul","Innsbruck","Ingolstadt","Jena","Kairo","Kassel","Kiel","Köln","Kopenhagen","Leipzig","Lissabon","London","Lima","Lübeck","Madrid","Mainz","München","Münster","Nürnberg","New York","Oslo","Paris","Peking","Potsdam","Prag","Regensburg","Rom","Salzburg","Sofia","Stuttgart","Sydney","Tokio","Trier","Ulm","Venedig","Warschau","Wien","Wiesbaden","Würzburg","Zürich","Zwickau"],
+  Land: ["Afghanistan","Ägypten","Albanien","Argentinien","Äthiopien","Australien","Belgien","Brasilien","Bulgarien","Chile","China","Dänemark","Deutschland","Ecuador","Estland","Finnland","Frankreich","Griechenland","Großbritannien","Indien","Irland","Island","Italien","Iran","Japan","Kanada","Kenia","Kroatien","Lettland","Litauen","Luxemburg","Marokko","Mexiko","Monaco","Norwegen","Österreich","Peru","Polen","Portugal","Rumänien","Russland","Schweden","Schweiz","Serbien","Spanien","Thailand","Tschechien","Türkei","Ukraine","Ungarn","USA","Vietnam","Zypern"],
+  Fluss: ["Aare","Alster","Amazonas","Donau","Dnjepr","Ebro","Elbe","Ems","Eider","Ganges","Hudson","Inn","Isar","Jangtse","Jordan","Kongo","Lahn","Lech","Limmat","Loire","Main","Mosel","Mississippi","Mekong","Nil","Oder","Ohio","Po","Rhein","Rhône","Ruhr","Saar","Salzach","Seine","Spree","Tiber","Themse","Tejo","Weser","Wolga","Yukon","Zambezi"],
+  Name: ["Anna","Alexander","Ali","Ben","Bernd","Clara","Conny","Daniel","Dora","Egon","Emma","Felix","Frieda","Franz","Greta","Gustav","Hans","Hanna","Ida","Igor","Karl","Kati","Lena","Laura","Lukas","Maria","Martin","Nina","Nadja","Oskar","Otto","Paul","Petra","Richard","Rosa","Sophie","Susanne","Tim","Tobias","Uwe","Vera","Viktor","Wilhelm","Zoe"],
+  Tier: ["Adler","Affe","Ameise","Bär","Biene","Büffel","Dachs","Delfin","Eule","Elch","Esel","Fisch","Fledermaus","Fuchs","Gans","Giraffe","Hai","Hase","Hirsch","Hund","Hummel","Igel","Iltis","Katze","Kuh","Krokodil","Lama","Löwe","Maus","Maulwurf","Nashorn","Nilpferd","Ochse","Otter","Papagei","Pferd","Rabe","Reh","Schaf","Schwein","Tiger","Tintenfisch","Uhu","Vogel","Walross","Wolf","Zebra","Ziege"],
+  Beruf: ["Arzt","Architekt","Bäcker","Bauer","Chemiker","Dachdecker","Designer","Elektriker","Fotograf","Friseur","Gärtner","Glaser","Hebamme","Ingenieur","Journalist","Jurist","Koch","Krankenpfleger","Lehrer","Maler","Maurer","Musiker","Notar","Pilot","Polizist","Richter","Schneider","Schreiner","Tierarzt","Taxifahrer","Uhrmacher","Verkäufer","Winzer","Zahnarzt","Zimmermann"],
+  Pflanze: ["Ahorn","Birke","Buche","Efeu","Eiche","Farn","Fichte","Gänseblümchen","Gras","Hasel","Hibiskus","Kaktus","Kiefer","Lilie","Löwenzahn","Moos","Nelke","Orchidee","Palme","Rose","Rosmarin","Sonnenblume","Tanne","Tulpe","Ulme","Veilchen","Weide","Wacholder","Zypresse","Zwiebel"],
+  Essen: ["Ananas","Apfelkuchen","Bratwurst","Brezel","Brot","Curry","Döner","Eintopf","Eis","Erbsen","Feige","Gulasch","Gurke","Hamburger","Hähnchen","Kuchen","Käse","Lasagne","Linsen","Mango","Milchreis","Nudeln","Pizza","Pommes","Quark","Reis","Risotto","Salat","Schnitzel","Suppe","Tomate","Torte","Zucchini","Zwiebel"]
+};
+
+// ---------- Zustand ----------
+let G = null;            // aktuelles Spiel (lokal oder online)
+let NET = null;          // Online-Zustand (Host oder Gast)
+let forceFinish = null;  // beendet das aktuelle Antwortformular von außen
+let setupCats = ["Stadt", "Land", "Fluss"];
+const app = document.getElementById("app");
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const LIB_ERROR = "Die Online-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.";
+
+// ---------- Hilfsfunktionen ----------
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm = s => (s || "").trim().toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[̀-ͯ]/g, "");
+const startsWithLetter = (s, l) => (s || "").trim().charAt(0).toUpperCase() === l;
+const newCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function notify(text) {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(notify.timeout);
+  notify.timeout = setTimeout(() => el.classList.remove("show"), 7000);
+}
+
+function waitScreen(text) {
+  app.innerHTML = `<div class="card"><p class="msg">${esc(text)}</p></div>`;
+}
+
+// ---------- Startseite ----------
+function menu() {
+  leaveOnline();
+  forceFinish = null;
+  G = null;
+  onlineMenu();
+}
+
+// ---------- Kategorien-Auswahl (für Setup und Host-Lobby) ----------
+function drawSetupCats() {
+  const box = document.getElementById("catbox");
+  if (!box) return;
+  const missing = PRESET_CATS.filter(p => !setupCats.includes(p));
+  box.innerHTML = `
+    <div>${setupCats.map((c, i) => `<span class="chip">${esc(c)}<a href="#" data-rm="${i}" title="Entfernen">✕</a></span>`).join("")}</div>
+    ${missing.length ? `
+      <div style="margin-top:6px;font-size:14px;color:#555">Vorschläge:
+        ${missing.map(p => `<button class="small" data-add="${esc(p)}">+ ${esc(p)}</button>`).join(" ")}
+      </div>` : ""}
+    <div class="addrow">
+      <input type="text" id="newcat" placeholder="Eigene Kategorie, z. B. Film" maxlength="30">
+      <button id="addcat">Hinzufügen</button>
+    </div>`;
+
+  box.querySelectorAll("[data-rm]").forEach(a => a.onclick = e => {
+    e.preventDefault();
+    setupCats.splice(Number(a.dataset.rm), 1);
+    drawSetupCats();
+  });
+  box.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
+    setupCats.push(b.dataset.add);
+    drawSetupCats();
+  });
+  const addCustom = () => {
+    const v = document.getElementById("newcat").value.trim();
+    if (v && !setupCats.some(c => norm(c) === norm(v))) {
+      setupCats.push(v);
+      drawSetupCats();
+      document.getElementById("newcat").focus();
+    }
+  };
+  document.getElementById("addcat").onclick = addCustom;
+  document.getElementById("newcat").onkeydown = e => { if (e.key === "Enter") addCustom(); };
+}
+
+// ---------- Online: Einstieg ----------
+function onlineMenu() {
+  app.innerHTML = `
+    <div class="card">
+      <h1>Stadt · Land · Fluss</h1>
+      <p class="sub">Alle spielen gleichzeitig auf ihren eigenen Geräten. Wer zuerst alle Felder ausgefüllt hat, ruft „Stopp!“ und beendet die Runde für alle.</p>
+      <label>Dein Name</label>
+      <input type="text" id="myname" maxlength="20">
+      <div class="center"><button id="create">Raum erstellen</button></div>
+      <hr style="margin:24px 0;border:0;border-top:1px solid #e3e8ef">
+      <label>Raum-Code eingeben</label>
+      <input type="text" id="code" maxlength="5" placeholder="z. B. K7QF2" style="text-transform:uppercase">
+      <div class="center"><button id="join">Raum beitreten</button></div>
+    </div>`;
+  const myName = () => document.getElementById("myname").value.trim();
+  document.getElementById("create").onclick = () => {
+    if (!myName()) return notify("Bitte einen Namen eingeben.");
+    hostCreate(myName());
+  };
+  document.getElementById("join").onclick = () => {
+    const code = document.getElementById("code").value.trim().toUpperCase();
+    if (!myName()) return notify("Bitte einen Namen eingeben.");
+    if (code.length !== 5) return notify("Der Raum-Code hat 5 Zeichen.");
+    guestJoin(code, myName());
+  };
+}
+
+function leaveOnline() {
+  if (!NET) return;
+  const peer = NET.peer;
+  NET = null;
+  if (peer) { try { peer.destroy(); } catch (e) {} }
+}
+
+function broadcast(msg) {
+  if (!NET || !NET.isHost) return;
+  NET.players.forEach(p => { if (p.conn && p.conn.open) p.conn.send(msg); });
+}
+
+// ---------- Host ----------
+function hostCreate(name) {
+  if (typeof Peer === "undefined") return notify(LIB_ERROR);
+  leaveOnline();
+  const code = newCode();
+  const peer = new Peer("slf-" + code);
+  peer.on("open", () => {
+    NET = { isHost: true, code, peer, myName: name, players: [{ id: "host", name, conn: null }], started: false, collecting: false, got: [], ending: false, collectTimeout: null };
+    hostLobby();
+  });
+  peer.on("connection", conn => {
+    conn.on("data", msg => hostOnMessage(conn, msg));
+    conn.on("close", () => hostRemove(conn.peer));
+  });
+  peer.on("error", err => {
+    if (err.type === "unavailable-id") { // Code schon vergeben: neuen versuchen
+      peer.destroy();
+      hostCreate(name);
+    } else {
+      notify("Verbindungsfehler: " + err.type);
+      menu();
+    }
+  });
+}
+
+function hostLobby() {
+  app.innerHTML = `
+    <div class="card">
+      <h1>Raum ${NET.code}</h1>
+      <p class="sub">Die anderen öffnen dieselbe Datei, klicken auf „Online spielen“ und „Raum beitreten“ und geben den Code <b>${NET.code}</b> ein.</p>
+      <h2>Spieler</h2>
+      <div id="plist"></div>
+      <h2 style="margin-top:20px">Einstellungen</h2>
+      <label>Kategorien</label>
+      <div id="catbox"></div>
+      <div class="row" style="margin-top:18px"><label style="margin:0">Anzahl Runden</label><input type="number" id="rounds" min="1" max="20" value="3"></div>
+      <div class="center">
+        <button id="start">Spiel starten</button>
+        <button class="small" id="leave">Raum verlassen</button>
+      </div>
+    </div>`;
+  drawSetupCats();
+  drawPlayers();
+  document.getElementById("start").onclick = hostStartGame;
+  document.getElementById("leave").onclick = menu;
+}
+
+function drawPlayers() {
+  const el = document.getElementById("plist");
+  if (!el || !NET) return;
+  el.innerHTML = `<ul class="players">${NET.players.map(p => `<li>${esc(p.name)}${p.id === "host" ? " (Host)" : ""}</li>`).join("")}</ul>`;
+}
+
+function broadcastLobby() {
+  broadcast({ t: "lobby", names: NET.players.map(p => p.name) });
+  drawPlayers();
+}
+
+function hostOnMessage(conn, msg) {
+  if (!NET || !NET.isHost) return;
+  if (msg.t === "join") {
+    if (NET.started) {
+      conn.send({ t: "error", text: "Das Spiel läuft schon. Bitte warte auf die nächste Runde des Hosts." });
+      setTimeout(() => conn.close(), 500);
+      return;
+    }
+    NET.players.push({ id: conn.peer, name: String(msg.name || "Gast").slice(0, 20), conn });
+    broadcastLobby();
+    return;
+  }
+  if (msg.t === "answers") {
+    if (!NET.collecting || msg.round !== G.round) return;
+    const idx = NET.players.findIndex(p => p.id === conn.peer);
+    if (idx >= 0) hostRecord(idx, msg.data);
+    return;
+  }
+  if (msg.t === "stop") {
+    if (NET.collecting) hostEndRound();
+  }
+}
+
+function hostRemove(peerId) {
+  if (!NET || !NET.isHost) return;
+  const idx = NET.players.findIndex(p => p.id === peerId);
+  if (idx < 0) return;
+  if (!NET.started) {
+    NET.players.splice(idx, 1);
+    broadcastLobby();
+    return;
+  }
+  // Spieler während des Spiels verloren: seine Antworten bleiben leer.
+  if (NET.collecting) hostRecord(idx, {});
+}
+
+function hostStartGame() {
+  if (setupCats.length === 0) return notify("Bitte mindestens eine Kategorie wählen.");
+  const rounds = Math.max(1, Math.min(20, parseInt(document.getElementById("rounds").value, 10) || 3));
+  CATS = setupCats.slice();
+  NET.started = true;
+  G = {
+    online: true,
+    names: NET.players.map(p => p.name),
+    rounds, round: 0,
+    totals: NET.players.map(() => 0),
+    letters: shuffle(LETTERS.slice())
+  };
+  nextRound();
+}
+
+function hostAnswerScreen() {
+  answerScreen({
+    title: `Runde ${G.round} von ${G.rounds} · Raum ${NET.code}`,
+    letter: G.letter,
+    onStop: () => hostEndRound(),
+    onDone: data => {
+      waitScreen("Stopp! Die Antworten werden eingesammelt …");
+      hostRecord(0, data); // der Host ist immer Spieler 0 (zeigt ggf. gleich die Auswertung)
+    }
+  });
+}
+
+function hostRecord(idx, data) {
+  if (!NET || !NET.collecting || NET.got[idx]) return;
+  NET.got[idx] = true;
+  G.entries[idx] = data || {};
+  checkCollected();
+}
+
+function checkCollected() {
+  if (!NET || !NET.collecting) return;
+  if (NET.got.every(Boolean)) {
+    clearTimeout(NET.collectTimeout);
+    NET.collecting = false;
+    scoring();
+  }
+}
+
+function hostEndRound() {
+  if (!NET || !NET.collecting || NET.ending) return;
+  NET.ending = true;
+  broadcast({ t: "end" });
+  // Sicherheitsnetz: Wer nach 10 Sekunden nicht geantwortet hat, bekommt leere Antworten.
+  NET.collectTimeout = setTimeout(() => {
+    NET.got.forEach((g, i) => { if (!g) { NET.got[i] = true; G.entries[i] = {}; } });
+    checkCollected();
+  }, 10000);
+  if (forceFinish) forceFinish(); // schickt die Antwort des Hosts
+  checkCollected();
+}
+
+// ---------- Gast ----------
+function guestJoin(code, name) {
+  if (typeof Peer === "undefined") return notify(LIB_ERROR);
+  leaveOnline();
+  const peer = new Peer();
+  NET = { isHost: false, code, peer, myName: name, conn: null };
+  peer.on("open", () => {
+    const conn = peer.connect("slf-" + code, { reliable: true });
+    NET.conn = conn;
+    conn.on("open", () => {
+      conn.send({ t: "join", name });
+      guestLobby();
+    });
+    conn.on("data", guestOnMessage);
+    conn.on("close", () => {
+      if (NET && !NET.isHost) {
+        notify("Die Verbindung zum Host ist abgebrochen.");
+        menu();
+      }
+    });
+  });
+  peer.on("error", err => {
+    notify(err.type === "peer-unavailable" ? "Raum nicht gefunden. Bitte Code prüfen." : "Verbindungsfehler: " + err.type);
+    menu();
+  });
+}
+
+function guestLobby() {
+  app.innerHTML = `
+    <div class="card">
+      <h1>Raum ${NET.code}</h1>
+      <p class="sub">Verbunden als <b>${esc(NET.myName)}</b>. Warte, bis der Host das Spiel startet.</p>
+      <h2>Spieler</h2>
+      <div id="plist"></div>
+    </div>`;
+}
+
+function guestOnMessage(msg) {
+  if (!NET || NET.isHost) return;
+  switch (msg.t) {
+    case "lobby": {
+      const el = document.getElementById("plist");
+      if (el) el.innerHTML = `<ul class="players">${msg.names.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+      break;
+    }
+    case "error":
+      notify(msg.text);
+      menu();
+      break;
+    case "round":
+      guestRound(msg);
+      break;
+    case "end":
+      if (forceFinish) forceFinish();
+      break;
+    case "result":
+      showResult(msg.data, null);
+      break;
+    case "final":
+      showFinal(msg.ranking);
+      break;
+  }
+}
+
+function guestRound(m) {
+  CATS = m.cats.slice();
+  answerScreen({
+    title: `Runde ${m.round} von ${m.rounds} · ${NET.myName}`,
+    letter: m.letter,
+    onStop: () => NET.conn.send({ t: "stop" }),
+    onDone: data => {
+      NET.conn.send({ t: "answers", round: m.round, data });
+      waitScreen("Warte auf die anderen Spieler …");
+    }
+  });
+}
+
+// ---------- Antwortformular ----------
+// Kein Timer: „Stopp!“ ist erst möglich, wenn alle Felder ausgefüllt sind.
+// Wer zuerst fertig ist, beendet die Runde für alle. onDone(data) wird genau einmal aufgerufen,
+// entweder wenn der Spieler selbst oder wenn jemand anderes „Stopp!“ gerufen hat.
+function answerScreen(o) {
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    forceFinish = null;
+    o.onDone(readAnswers());
+  };
+
+  app.innerHTML = `
+    <div class="card">
+      <h2>${esc(o.title)}</h2>
+      <div class="letter">${o.letter}</div>
+      ${CATS.map((c, i) => `
+        <div class="row">
+          <label style="margin:0">${esc(c)}</label>
+          <input type="text" id="in-${i}" list="dl-${i}" autocomplete="off">
+        </div>`).join("")}
+      ${CATS.map((c, i) => `
+        <datalist id="dl-${i}">
+          ${(WORDS[c] || []).filter(w => w.charAt(0).toUpperCase() === o.letter).map(w => `<option value="${esc(w)}">`).join("")}
+        </datalist>`).join("")}
+      <div class="center">
+        <button class="stop" id="stop" disabled>Stopp!</button>
+        <p class="hint">Sobald alle Felder ausgefüllt sind, kannst du „Stopp!“ rufen. Dann ist die Runde für alle zu Ende.</p>
+      </div>
+    </div>`;
+
+  forceFinish = finish;
+  const inputs = CATS.map((c, i) => document.getElementById("in-" + i));
+  const stopBtn = document.getElementById("stop");
+  const update = () => { stopBtn.disabled = !inputs.every(el => el.value.trim() !== ""); };
+  inputs.forEach((el, i) => {
+    el.addEventListener("input", update);
+    el.addEventListener("keydown", e => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (inputs[i + 1]) inputs[i + 1].focus();
+      else if (!stopBtn.disabled) stopBtn.click();
+    });
+  });
+  stopBtn.onclick = () => {
+    stopBtn.disabled = true;
+    o.onStop();
+  };
+  inputs[0].focus();
+}
+
+function readAnswers() {
+  const data = {};
+  CATS.forEach((c, i) => data[c] = document.getElementById("in-" + i).value.trim());
+  return data;
+}
+
+// ---------- Spielablauf ----------
+function nextRound() {
+  if (G.round >= G.rounds) return finalScreen();
+  G.letter = G.letters[G.round % G.letters.length];
+  G.round++;
+  G.entries = G.names.map(() => ({}));
+  onlineRoundStart();
+}
+
+// Online: alle spielen gleichzeitig, der Host startet jede Runde
+function onlineRoundStart() {
+  NET.collecting = true;
+  NET.ending = false;
+  NET.got = G.names.map(() => false);
+  broadcast({ t: "round", round: G.round, rounds: G.rounds, letter: G.letter, cats: CATS });
+  hostAnswerScreen();
+}
+
+// Auswertung: der Host prüft die Antworten
+function scoring() {
+  G.valid = G.names.map((_, i) =>
+    Object.fromEntries(CATS.map(c => [c, startsWithLetter(G.entries[i][c], G.letter)])));
+  renderScoring();
+}
+
+function renderScoring() {
+  let html = `
+    <div class="card">
+      <h2>Auswertung · Runde ${G.round} (Buchstabe ${G.letter})</h2>
+      <p class="hint" style="margin-top:0">Ein Haken bedeutet „gültig“. Entfernt ihn, wenn eine Antwort nicht gilt, z. B. weil es die Stadt oder der Fluss nicht gibt.</p>`;
+  CATS.forEach((c, ci) => {
+    html += `<div class="cat">${esc(c)}</div><table>`;
+    G.names.forEach((n, i) => {
+      const a = G.entries[i][c] || "";
+      html += `
+        <tr>
+          <td>${esc(n)}</td>
+          <td>${a ? esc(a) : '<span class="gray">–</span>'}</td>
+          <td class="num">
+            <label style="margin:0;font-weight:normal">
+              <input type="checkbox" data-p="${i}" data-c="${ci}" ${G.valid[i][c] ? "checked" : ""} ${a ? "" : "disabled"}> gültig
+            </label>
+          </td>
+        </tr>`;
+    });
+    html += `</table>`;
+  });
+  html += `<div class="center"><button id="eval">Runde auswerten</button></div></div>`;
+  app.innerHTML = html;
+
+  app.querySelectorAll("input[type=checkbox]").forEach(cb => {
+    cb.onchange = () => { G.valid[cb.dataset.p][CATS[cb.dataset.c]] = cb.checked; };
+  });
+  document.getElementById("eval").onclick = roundResult;
+}
+
+function roundResult() {
+  const gained = G.names.map(() => 0);
+  const details = G.names.map(() => ({}));
+
+  CATS.forEach(c => {
+    // Wie oft kommt jede gültige Antwort vor?
+    const count = {};
+    G.names.forEach((_, i) => {
+      if (G.valid[i][c]) {
+        const k = norm(G.entries[i][c]);
+        count[k] = (count[k] || 0) + 1;
+      }
+    });
+    G.names.forEach((_, i) => {
+      let p = 0;
+      if (G.valid[i][c]) p = count[norm(G.entries[i][c])] > 1 ? 5 : 10;
+      details[i][c] = p;
+      gained[i] += p;
+    });
+  });
+  G.names.forEach((_, i) => G.totals[i] += gained[i]);
+
+  const data = {
+    round: G.round,
+    rounds: G.rounds,
+    names: G.names.slice(),
+    cats: CATS.slice(),
+    details,
+    gained,
+    totals: G.totals.slice(),
+    last: G.round >= G.rounds
+  };
+  if (G.online) broadcast({ t: "result", data });
+  showResult(data, nextRound);
+}
+
+// onNext == null: Gast, der nur wartet
+function showResult(d, onNext) {
+  const nextBtn = onNext
+    ? `<button id="next">${d.last ? "Endergebnis anzeigen" : "Nächste Runde"}</button>`
+    : `<p class="hint center">${d.last ? "Warte auf das Endergebnis …" : "Warte, bis der Host weitermacht …"}</p>`;
+  app.innerHTML = `
+    <div class="card">
+      <h2>Ergebnis Runde ${d.round}</h2>
+      <table>
+        <tr>
+          <th>Spieler</th>
+          ${d.cats.map(c => `<th class="num">${esc(c)}</th>`).join("")}
+          <th class="num">Runde</th>
+          <th class="num">Gesamt</th>
+        </tr>
+        ${d.names.map((n, i) => `
+          <tr>
+            <td>${esc(n)}</td>
+            ${d.cats.map(c => `<td class="num">${d.details[i][c]}</td>`).join("")}
+            <td class="num"><b>${d.gained[i]}</b></td>
+            <td class="num">${d.totals[i]}</td>
+          </tr>`).join("")}
+      </table>
+      <p class="hint">10 Punkte für eine Antwort, die niemand sonst hat. 5 Punkte, wenn eine Antwort doppelt vorkommt. 0 Punkte für ungültige Antworten.</p>
+      <div class="center">${nextBtn}</div>
+    </div>`;
+  if (onNext) document.getElementById("next").onclick = () => onNext();
+}
+
+function finalScreen() {
+  const ranking = G.names.map((n, i) => ({ n, p: G.totals[i] })).sort((a, b) => b.p - a.p);
+  if (G.online && NET && NET.isHost) broadcast({ t: "final", ranking });
+  showFinal(ranking);
+}
+
+function showFinal(ranking) {
+  app.innerHTML = `
+    <div class="card">
+      <h1>🏆 Endergebnis</h1>
+      <table>
+        ${ranking.map((r, i) => `
+          <tr>
+            <td>${i + 1}.</td>
+            <td>${esc(r.n)}</td>
+            <td class="num"><b>${r.p}</b> Punkte</td>
+          </tr>`).join("")}
+      </table>
+      <div class="center"><button id="again">Zur Startseite</button></div>
+    </div>`;
+  document.getElementById("again").onclick = menu;
+}
+
+menu();
+</script>
+</body>
+</html>
