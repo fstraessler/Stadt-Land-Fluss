@@ -154,18 +154,6 @@ const LETTERS = "ABDEFGHIKLMNOPRSTUVWZ".split("");
 const PRESET_CATS = ["Name", "Tier", "Beruf", "Pflanze", "Essen"];
 let CATS = ["Stadt", "Land", "Fluss"]; // wird beim Start aus der Auswahl übernommen
 
-// Vorschläge für die Eingabe (nur Begriffe mit dem passenden Anfangsbuchstaben werden angezeigt).
-const WORDS = {
-  Stadt: ["Aachen","Adelaide","Amsterdam","Ankara","Athen","Augsburg","Barcelona","Berlin","Bern","Bonn","Bordeaux","Bremen","Brüssel","Budapest","Chicago","Dresden","Dublin","Düsseldorf","Duisburg","Erfurt","Essen","Frankfurt","Freiburg","Fulda","Genf","Hamburg","Hannover","Heidelberg","Istanbul","Innsbruck","Ingolstadt","Jena","Kairo","Kassel","Kiel","Köln","Kopenhagen","Leipzig","Lissabon","London","Lima","Lübeck","Madrid","Mainz","München","Münster","Nürnberg","New York","Oslo","Paris","Peking","Potsdam","Prag","Regensburg","Rom","Salzburg","Sofia","Stuttgart","Sydney","Tokio","Trier","Ulm","Venedig","Warschau","Wien","Wiesbaden","Würzburg","Zürich","Zwickau"],
-  Land: ["Afghanistan","Ägypten","Albanien","Argentinien","Äthiopien","Australien","Belgien","Brasilien","Bulgarien","Chile","China","Dänemark","Deutschland","Ecuador","Estland","Finnland","Frankreich","Griechenland","Großbritannien","Indien","Irland","Island","Italien","Iran","Japan","Kanada","Kenia","Kroatien","Lettland","Litauen","Luxemburg","Marokko","Mexiko","Monaco","Norwegen","Österreich","Peru","Polen","Portugal","Rumänien","Russland","Schweden","Schweiz","Serbien","Spanien","Thailand","Tschechien","Türkei","Ukraine","Ungarn","USA","Vietnam","Zypern"],
-  Fluss: ["Aare","Alster","Amazonas","Donau","Dnjepr","Ebro","Elbe","Ems","Eider","Ganges","Hudson","Inn","Isar","Jangtse","Jordan","Kongo","Lahn","Lech","Limmat","Loire","Main","Mosel","Mississippi","Mekong","Nil","Oder","Ohio","Po","Rhein","Rhône","Ruhr","Saar","Salzach","Seine","Spree","Tiber","Themse","Tejo","Weser","Wolga","Yukon","Zambezi"],
-  Name: ["Anna","Alexander","Ali","Ben","Bernd","Clara","Conny","Daniel","Dora","Egon","Emma","Felix","Frieda","Franz","Greta","Gustav","Hans","Hanna","Ida","Igor","Karl","Kati","Lena","Laura","Lukas","Maria","Martin","Nina","Nadja","Oskar","Otto","Paul","Petra","Richard","Rosa","Sophie","Susanne","Tim","Tobias","Uwe","Vera","Viktor","Wilhelm","Zoe"],
-  Tier: ["Adler","Affe","Ameise","Bär","Biene","Büffel","Dachs","Delfin","Eule","Elch","Esel","Fisch","Fledermaus","Fuchs","Gans","Giraffe","Hai","Hase","Hirsch","Hund","Hummel","Igel","Iltis","Katze","Kuh","Krokodil","Lama","Löwe","Maus","Maulwurf","Nashorn","Nilpferd","Ochse","Otter","Papagei","Pferd","Rabe","Reh","Schaf","Schwein","Tiger","Tintenfisch","Uhu","Vogel","Walross","Wolf","Zebra","Ziege"],
-  Beruf: ["Arzt","Architekt","Bäcker","Bauer","Chemiker","Dachdecker","Designer","Elektriker","Fotograf","Friseur","Gärtner","Glaser","Hebamme","Ingenieur","Journalist","Jurist","Koch","Krankenpfleger","Lehrer","Maler","Maurer","Musiker","Notar","Pilot","Polizist","Richter","Schneider","Schreiner","Tierarzt","Taxifahrer","Uhrmacher","Verkäufer","Winzer","Zahnarzt","Zimmermann"],
-  Pflanze: ["Ahorn","Birke","Buche","Efeu","Eiche","Farn","Fichte","Gänseblümchen","Gras","Hasel","Hibiskus","Kaktus","Kiefer","Lilie","Löwenzahn","Moos","Nelke","Orchidee","Palme","Rose","Rosmarin","Sonnenblume","Tanne","Tulpe","Ulme","Veilchen","Weide","Wacholder","Zypresse","Zwiebel"],
-  Essen: ["Ananas","Apfelkuchen","Bratwurst","Brezel","Brot","Curry","Döner","Eintopf","Eis","Erbsen","Feige","Gulasch","Gurke","Hamburger","Hähnchen","Kuchen","Käse","Lasagne","Linsen","Mango","Milchreis","Nudeln","Pizza","Pommes","Quark","Reis","Risotto","Salat","Schnitzel","Suppe","Tomate","Torte","Zucchini","Zwiebel"]
-};
-
 // ---------- Zustand ----------
 let G = null;            // aktuelles Spiel (lokal oder online)
 let NET = null;          // Online-Zustand (Host oder Gast)
@@ -537,12 +525,8 @@ function answerScreen(o) {
       ${CATS.map((c, i) => `
         <div class="row">
           <label style="margin:0">${esc(c)}</label>
-          <input type="text" id="in-${i}" list="dl-${i}" autocomplete="off">
+          <input type="text" id="in-${i}" autocomplete="off" autocapitalize="words" spellcheck="false">
         </div>`).join("")}
-      ${CATS.map((c, i) => `
-        <datalist id="dl-${i}">
-          ${(WORDS[c] || []).filter(w => w.charAt(0).toUpperCase() === o.letter).map(w => `<option value="${esc(w)}">`).join("")}
-        </datalist>`).join("")}
       <div class="center">
         <button class="stop" id="stop" disabled>Stopp!</button>
         <p class="hint">Sobald alle Felder ausgefüllt sind, kannst du „Stopp!“ rufen. Dann ist die Runde für alle zu Ende.</p>
